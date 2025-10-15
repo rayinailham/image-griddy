@@ -24,6 +24,6 @@ import { hook } from '@/hooks/useHook'          // ./src/hooks/
 - Properti CSS kustom: `--background`, `--foreground`
 
 ## Arsitektur Komponen
-- **Komponen Page**: Tidak suka modularisasi komponen untuk suatu page. Semua komponen yang dibutuhkan oleh suatu page harus didefinisikan langsung di dalam file page tersebut, bukan diimpor dari folder components.
+- **Komponen Page**: Tidak ada modularisasi komponen untuk suatu page. Semua komponen yang dibutuhkan oleh suatu page harus didefinisikan langsung di dalam file page tersebut, bukan diimpor dari folder components.
 - **Modul Global**: Untuk utils, service, hooks, store, dan modul lainnya, tetap gunakan yang global dan diimpor dari folder yang sesuai (misalnya `@/lib/utils`, `@/hooks/useHook`).
 
