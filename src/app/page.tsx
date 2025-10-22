@@ -1,8 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useState, useRef, useEffect, useCallback, useMemo } from "react"
 import { FixedSizeGrid } from 'react-window';
+import { useImageProcessor } from '@/hooks/useImageProcessor';
+import { useDebounce, useThrottle } from '@/hooks/useDebounce';
+import { useProgressiveGrid } from '@/hooks/useProgressiveGrid';
 
 // Local component definitions with types
 const Card: React.FC<{ children: React.ReactNode; className?: string; } & React.HTMLAttributes<HTMLDivElement>> = ({ children, className, ...props }) => <div className={`rounded-xl border bg-card text-card-foreground shadow ${className || ''}`} {...props}>{children}</div>;
@@ -55,6 +58,7 @@ export default function Home() {
   const [rgbGrid, setRgbGrid] = useState<number[][][] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [processingProgress, setProcessingProgress] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [searchTerm, setSearchTerm] = useState('')
   const [highlightedCell, setHighlightedCell] = useState<{x: number, y: number} | null>(null)
@@ -63,6 +67,7 @@ export default function Home() {
   const [rotation, setRotation] = useState(0) // 0, 90, 180, 270 degrees
   const [flip, setFlip] = useState({ horizontal: false, vertical: false })
   const [showRgbGrid, setShowRgbGrid] = useState(false) // Changed to false
+  const [gridComponentLoaded, setGridComponentLoaded] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<FixedSizeGrid>(null)
 
@@ -75,10 +80,40 @@ export default function Home() {
   const [flip2, setFlip2] = useState({ horizontal: false, vertical: false })
 
   // States for arithmetic operations
-  const [operation, setOperation] = useState<'none' | 'and' | 'or' | 'xor' | 'nor'>('none')
+  const [operation, setOperation] = useState<'none' | 'and' | 'or' | 'xor' | 'nor' | 'add' | 'subtract' | 'multiply' | 'divide' | 'difference' | 'min' | 'max' | 'average' | 'screen' | 'overlay'>('none')
   const [operationResult, setOperationResult] = useState<string | null>(null)
+  const [operationLoading, setOperationLoading] = useState(false)
 
   const fileInputRef2 = useRef<HTMLInputElement>(null)
+
+  // Use optimized image processing hooks
+  const { applyFilter: applyFilterWorker, combineImages: combineImagesWorker, extractRgbGrid, cleanup } = useImageProcessor();
+  const { visibleChunks, loadingProgress: gridLoadingProgress, isFullyLoaded, getCellData, updateCellData } = useProgressiveGrid(rgbGrid);
+  
+  // Debounced search to prevent excessive re-renders
+  const debouncedSetSearchTerm = useDebounce(setSearchTerm, 300);
+
+  // Helper function to get operation description
+  const getOperationDescription = useCallback((op: string) => {
+    const descriptions: Record<string, string> = {
+      'none': 'No operation selected',
+      'and': 'Bitwise AND operation on RGB values',
+      'or': 'Bitwise OR operation on RGB values',
+      'xor': 'Bitwise XOR operation on RGB values',
+      'nor': 'Bitwise NOR operation on RGB values',
+      'add': 'Adds RGB values (with clamping to 255)',
+      'subtract': 'Subtracts RGB values (Image 2 from Image 1)',
+      'multiply': 'Multiplies RGB values (normalized to 0-1)',
+      'divide': 'Divides RGB values (Image 1 by Image 2)',
+      'difference': 'Absolute difference between RGB values',
+      'min': 'Minimum of RGB values',
+      'max': 'Maximum of RGB values',
+      'average': 'Average of RGB values',
+      'screen': 'Screen blend mode (inverted multiply)',
+      'overlay': 'Overlay blend mode (combine multiply and screen)'
+    };
+    return descriptions[op] || 'Unknown operation';
+  }, []);
 
   // Helper function to calculate new dimensions after rotation
   const getRotatedDimensions = useCallback((width: number, height: number, rotation: number) => {
@@ -99,9 +134,30 @@ export default function Home() {
     ctx.translate(-width / 2, -height / 2)
   }, [])
 
-  const applyFilter = useCallback((src: string, imageIndex: 1 | 2) => {
-    const img = new window.Image()
-    img.onload = () => {
+  // Helper functions for optimized image processing
+  const loadImage = useCallback((src: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new window.Image()
+      img.onload = () => resolve(img)
+      img.onerror = reject
+      img.src = src
+    })
+  }, [])
+
+  const createImageCanvas = useCallback(async (img: HTMLImageElement, width: number, height: number): Promise<HTMLCanvasElement> => {
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')!
+    canvas.width = width
+    canvas.height = height
+    ctx.drawImage(img, 0, 0, width, height)
+    return canvas
+  }, [])
+
+  // Optimized applyFilter using Web Worker
+  const applyFilter = useCallback(async (src: string, imageIndex: 1 | 2) => {
+    try {
+      const img = await loadImage(src)
+
       const canvas = document.createElement('canvas')
       const ctx = canvas.getContext('2d')
       if (!ctx) return
@@ -119,139 +175,75 @@ export default function Home() {
       ctx.restore()
 
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const data = imageData.data
-
       const currentBrightness = imageIndex === 1 ? brightness : brightness2
       const currentImageMode = imageIndex === 1 ? imageMode : imageMode2
 
-      for (let i = 0; i < data.length; i += 4) {
-        let r = data[i]
-        let g = data[i + 1]
-        let b = data[i + 2]
+      // Use Web Worker for processing
+      const processedImageData = await applyFilterWorker(imageData, {
+        brightness: currentBrightness,
+        imageMode: currentImageMode
+      })
 
-        // Apply brightness
-        const brightnessFactor = currentBrightness / 100
-        r = Math.min(255, r * brightnessFactor)
-        g = Math.min(255, g * brightnessFactor)
-        b = Math.min(255, b * brightnessFactor)
-
-        if (currentImageMode === 'greyscale') {
-          const grey = (r + g + b) / 3
-          r = g = b = grey
-        } else if (currentImageMode === 'binary') {
-          const grey = (r + g + b) / 3
-          const binary = grey > 128 ? 255 : 0
-          r = g = b = binary
-        }
-
-        data[i] = r
-        data[i + 1] = g
-        data[i + 2] = b
-      }
-
-      ctx.putImageData(imageData, 0, 0)
+      ctx.putImageData(processedImageData, 0, 0)
+      const resultSrc = canvas.toDataURL()
+      
       if (imageIndex === 1) {
-        setFilteredImageSrc(canvas.toDataURL())
+        setFilteredImageSrc(resultSrc)
       } else {
-        setFilteredImageSrc2(canvas.toDataURL())
+        setFilteredImageSrc2(resultSrc)
       }
+    } catch (error) {
+      console.error('Error applying filter:', error)
+      setError('Failed to process image')
     }
-    img.src = src
-  }, [brightness, imageMode, brightness2, imageMode2, rotation, rotation2, flip, flip2, applyGeometricTransform, getRotatedDimensions])
+  }, [brightness, imageMode, brightness2, imageMode2, rotation, rotation2, flip, flip2, applyGeometricTransform, getRotatedDimensions, applyFilterWorker, loadImage])
 
-  const combineImages = useCallback(async (src1: string, src2: string, op: 'and' | 'or' | 'xor' | 'nor') => {
-    const img1 = new window.Image()
-    const img2 = new window.Image()
+  // Optimized combineImages using Web Worker
+  const combineImages = useCallback(async (src1: string, src2: string, op: 'and' | 'or' | 'xor' | 'nor' | 'add' | 'subtract' | 'multiply' | 'divide' | 'difference' | 'min' | 'max' | 'average' | 'screen' | 'overlay') => {
+    try {
+      const [img1, img2] = await Promise.all([
+        loadImage(src1),
+        loadImage(src2)
+      ])
 
-    return new Promise<string>((resolve) => {
-      let loaded = 0
-      const onLoad = () => {
-        loaded++
-        if (loaded === 2) {
-          const width = Math.min(img1.width, img2.width)
-          const height = Math.min(img1.height, img2.height)
+      const width = Math.min(img1.width, img2.width)
+      const height = Math.min(img1.height, img2.height)
 
-          const canvas1 = document.createElement('canvas')
-          const ctx1 = canvas1.getContext('2d')!
-          canvas1.width = width
-          canvas1.height = height
-          ctx1.drawImage(img1, 0, 0, width, height)
+      // Create canvases for both images
+      const [canvas1, canvas2] = await Promise.all([
+        createImageCanvas(img1, width, height),
+        createImageCanvas(img2, width, height)
+      ])
 
-          const canvas2 = document.createElement('canvas')
-          const ctx2 = canvas2.getContext('2d')!
-          canvas2.width = width
-          canvas2.height = height
-          ctx2.drawImage(img2, 0, 0, width, height)
+      const ctx1 = canvas1.getContext('2d')!
+      const ctx2 = canvas2.getContext('2d')!
+      
+      const data1 = ctx1.getImageData(0, 0, width, height)
+      const data2 = ctx2.getImageData(0, 0, width, height)
 
-          const data1 = ctx1.getImageData(0, 0, width, height)
-          const data2 = ctx2.getImageData(0, 0, width, height)
+      // Use Web Worker for combining images
+      const resultImageData = await combineImagesWorker(data1, data2, op)
 
-          const resultCanvas = document.createElement('canvas')
-          const resultCtx = resultCanvas.getContext('2d')!
-          resultCanvas.width = width
-          resultCanvas.height = height
-          const resultData = resultCtx.createImageData(width, height)
+      const resultCanvas = document.createElement('canvas')
+      const resultCtx = resultCanvas.getContext('2d')!
+      resultCanvas.width = width
+      resultCanvas.height = height
+      resultCtx.putImageData(resultImageData, 0, 0)
+      
+      return resultCanvas.toDataURL()
+    } catch (error) {
+      console.error('Error combining images:', error)
+      setError('Failed to combine images')
+      return ''
+    }
+  }, [combineImagesWorker, loadImage, createImageCanvas])
 
-          for (let i = 0; i < data1.data.length; i += 4) {
-            const r1 = data1.data[i]
-            const g1 = data1.data[i + 1]
-            const b1 = data1.data[i + 2]
-
-            const r2 = data2.data[i]
-            const g2 = data2.data[i + 1]
-            const b2 = data2.data[i + 2]
-
-            let r, g, b
-
-            switch (op) {
-              case 'and':
-                r = r1 & r2
-                g = g1 & g2
-                b = b1 & b2
-                break
-              case 'or':
-                r = r1 | r2
-                g = g1 | g2
-                b = b1 | b2
-                break
-              case 'xor':
-                r = r1 ^ r2
-                g = g1 ^ g2
-                b = b1 ^ b2
-                break
-              case 'nor':
-                r = (~(r1 | r2)) & 255
-                g = (~(g1 | g2)) & 255
-                b = (~(b1 | b2)) & 255
-                break
-              default:
-                r = r1
-                g = g1
-                b = b1
-            }
-
-            resultData.data[i] = r
-            resultData.data[i + 1] = g
-            resultData.data[i + 2] = b
-            resultData.data[i + 3] = 255 // alpha
-          }
-
-          resultCtx.putImageData(resultData, 0, 0)
-          resolve(resultCanvas.toDataURL())
-        }
-      }
-
-      img1.onload = onLoad
-      img2.onload = onLoad
-      img1.src = src1
-      img2.src = src2
-    })
-  }, [])
-
-  const updateRgbGrid = useCallback(() => {
+  // Optimized updateRgbGrid using Web Worker
+  const updateRgbGrid = useCallback(async () => {
     if (!imageSrc) return
-    const img = new window.Image()
-    img.onload = () => {
+    
+    try {
+      const img = await loadImage(imageSrc)
       const canvas = document.createElement('canvas')
       const ctx = canvas.getContext('2d')
       if (!ctx) return
@@ -277,24 +269,20 @@ export default function Home() {
       ctx.restore()
 
       const imageData = ctx.getImageData(0, 0, 500, 500)
-      const data = imageData.data
-
-      const grid: number[][][] = []
-      for (let y = 0; y < 500; y++) {
-        const row: number[][] = []
-        for (let x = 0; x < 500; x++) {
-          const index = (y * 500 + x) * 4
-          const r = data[index]
-          const g = data[index + 1]
-          const b = data[index + 2]
-          row.push([r, g, b])
-        }
-        grid.push(row)
-      }
+      
+      // Use Web Worker for RGB extraction with progress tracking
+      const grid = await extractRgbGrid(imageData, (progress) => {
+        setProcessingProgress(progress * 100)
+      })
+      
       setRgbGrid(grid)
+      setProcessingProgress(0)
+    } catch (error) {
+      console.error('Error updating RGB grid:', error)
+      setError('Failed to extract RGB grid')
+      setProcessingProgress(0)
     }
-    img.src = imageSrc
-  }, [imageSrc, applyGeometricTransform, getRotatedDimensions, rotation, flip])
+  }, [imageSrc, applyGeometricTransform, getRotatedDimensions, rotation, flip, loadImage, extractRgbGrid])
 
   useEffect(() => {
     if (imageSrc) {
@@ -315,12 +303,46 @@ export default function Home() {
   }, [imageSrc, updateRgbGrid])
 
   useEffect(() => {
-    if (operation !== 'none' && filteredImageSrc && filteredImageSrc2) {
-      combineImages(filteredImageSrc, filteredImageSrc2, operation).then(setOperationResult)
-    } else {
-      setOperationResult(null)
+    const performOperation = async () => {
+      if (operation !== 'none' && filteredImageSrc && filteredImageSrc2) {
+        setOperationLoading(true)
+        try {
+          const result = await combineImages(filteredImageSrc, filteredImageSrc2, operation)
+          setOperationResult(result)
+        } catch (error) {
+          console.error('Error performing operation:', error)
+          setError('Failed to perform arithmetic operation')
+        } finally {
+          setOperationLoading(false)
+        }
+      } else {
+        setOperationResult(null)
+        setOperationLoading(false)
+      }
     }
+
+    performOperation()
   }, [operation, filteredImageSrc, filteredImageSrc2, combineImages])
+
+  // Cleanup Web Worker on unmount
+  useEffect(() => {
+    return () => {
+      cleanup();
+    };
+  }, [cleanup])
+
+  // Lazy load grid component
+  useEffect(() => {
+    if (showRgbGrid && rgbGrid && !gridComponentLoaded) {
+      // Small delay to ensure smooth transition
+      const timer = setTimeout(() => {
+        setGridComponentLoaded(true)
+      }, 100)
+      return () => clearTimeout(timer)
+    } else if (!showRgbGrid) {
+      setGridComponentLoaded(false)
+    }
+  }, [showRgbGrid, rgbGrid, gridComponentLoaded])
   const handleFileUpload = (uploadedFiles: FileList | File[]) => {
     const files = Array.from(uploadedFiles).slice(0, 2) // Take up to 2 files
     setError(null)
@@ -466,7 +488,8 @@ export default function Home() {
   const handleZoomIn = () => setZoom(prev => Math.min(prev * 1.2, 3))
   const handleZoomOut = () => setZoom(prev => Math.max(prev / 1.2, 0.1))
 
-  const handleSearch = () => {
+  // Optimized handleSearch with throttling
+  const handleSearch = useCallback(() => {
     if (!rgbGrid) return;
     const term = searchTerm.trim();
     const coordMatch = term.match(/^(\d+),(\d+)$/);
@@ -513,14 +536,18 @@ export default function Home() {
     } else {
       alert('Invalid format. Use x,y for coordinates or r,g,b for color.');
     }
-  }
+  }, [rgbGrid, searchTerm])
 
-  const updateCellColor = (x: number, y: number, newRgb: number[]) => {
+  // Optimized updateCellColor using progressive grid hook
+  const updateCellColor = useCallback((x: number, y: number, newRgb: number[]) => {
     if (!rgbGrid) return;
+    updateCellData(x, y, newRgb);
+    
+    // Also update the original grid for consistency
     const newGrid = rgbGrid.map(row => [...row]);
     newGrid[y][x] = newRgb;
     setRgbGrid(newGrid);
-  }
+  }, [rgbGrid, updateCellData])
 
   return (
     <div className="min-h-screen bg-background">
@@ -555,7 +582,19 @@ export default function Home() {
                 <p className="text-sm text-muted-foreground mt-2">Supports PNG, JPG, JPEG up to 10MB each</p>
               </div>
               {error && <p className="text-red-500 mt-4">{error}</p>}
-              {loading && <p className="text-muted-foreground mt-4">Processing images...</p>}
+              {loading && (
+                <div className="mt-4">
+                  <p className="text-muted-foreground mb-2">Processing images...</p>
+                  {processingProgress > 0 && (
+                    <div className="w-full bg-gray-200 rounded-full h-2.5">
+                      <div
+                        className="bg-blue-600 h-2.5 rounded-full transition-all duration-300"
+                        style={{ width: `${processingProgress}%` }}
+                      ></div>
+                    </div>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
         )}
@@ -749,27 +788,72 @@ export default function Home() {
               {imageSrc && imageSrc2 && (
                 <div className="mt-8 p-4 bg-gray-50 rounded-lg">
                   <h3 className="text-lg font-semibold mb-4">Arithmetic Operations</h3>
-                  <div className="flex items-center gap-4 mb-4">
-                    <label htmlFor="operation" className="text-sm font-medium">Operation:</label>
-                    <select
-                      id="operation"
-                      value={operation}
-                      onChange={(e) => setOperation(e.target.value as typeof operation)}
-                      className="border rounded px-3 py-2"
-                    >
-                      <option value="none">None</option>
-                      <option value="and">AND</option>
-                      <option value="or">OR</option>
-                      <option value="xor">XOR</option>
-                      <option value="nor">NOR</option>
-                    </select>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                      <label htmlFor="operation" className="text-sm font-medium block mb-2">Operation:</label>
+                      <select
+                        id="operation"
+                        value={operation}
+                        onChange={(e) => setOperation(e.target.value as typeof operation)}
+                        className="border rounded px-3 py-2 w-full"
+                      >
+                        <option value="none">None</option>
+                        <optgroup label="Boolean Operations">
+                          <option value="and">AND</option>
+                          <option value="or">OR</option>
+                          <option value="xor">XOR</option>
+                          <option value="nor">NOR</option>
+                        </optgroup>
+                        <optgroup label="Arithmetic Operations">
+                          <option value="add">ADD</option>
+                          <option value="subtract">SUBTRACT</option>
+                          <option value="multiply">MULTIPLY</option>
+                          <option value="divide">DIVIDE</option>
+                          <option value="difference">DIFFERENCE</option>
+                          <option value="min">MINIMUM</option>
+                          <option value="max">MAXIMUM</option>
+                          <option value="average">AVERAGE</option>
+                        </optgroup>
+                        <optgroup label="Blend Operations">
+                          <option value="screen">SCREEN</option>
+                          <option value="overlay">OVERLAY</option>
+                        </optgroup>
+                      </select>
+                    </div>
+                    <div>
+                      <div className="text-sm text-muted-foreground">
+                        <strong>Selected Operation:</strong> {getOperationDescription(operation)}
+                      </div>
+                    </div>
                   </div>
-                  {operationResult && (
+                  {operationLoading && (
+                    <div className="flex justify-center">
+                      <div className="text-center">
+                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                        <p className="text-sm text-muted-foreground mt-2">Processing {operation.toUpperCase()} operation...</p>
+                      </div>
+                    </div>
+                  )}
+                  
+                  {operationResult && !operationLoading && (
                     <div className="flex justify-center">
                       <div className="text-center">
                         <h4 className="text-md font-medium mb-2">Operation Result ({operation.toUpperCase()})</h4>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={operationResult} alt={`Result of ${operation} operation`} className="max-w-full h-auto rounded border" />
+                        <div className="mt-2">
+                          <button
+                            onClick={() => {
+                              const link = document.createElement('a')
+                              link.download = `operation-${operation}-${Date.now()}.png`
+                              link.href = operationResult
+                              link.click()
+                            }}
+                            className="px-3 py-1 bg-green-500 text-white text-sm rounded hover:bg-green-600"
+                          >
+                            Download Result
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -789,6 +873,7 @@ export default function Home() {
         )}
 
         {rgbGrid && showRgbGrid && (
+          <div className={`transition-opacity duration-500 ${gridComponentLoaded ? 'opacity-100' : 'opacity-0'}`}>
           <Card>
             <CardHeader>
               <CardTitle>RGB Grid Table</CardTitle>
@@ -827,15 +912,46 @@ export default function Home() {
                     <input
                       type="text"
                       value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
+                      onChange={(e) => debouncedSetSearchTerm(e.target.value)}
                       placeholder="e.g., 100,200 or 255,0,0"
                       className="border rounded px-2 py-1 w-full"
                     />
                     <button onClick={handleSearch} className="mt-2 px-4 py-2 bg-blue-500 text-white rounded">Search</button>
+                    {processingProgress > 0 && (
+                      <div className="mt-2">
+                        <div className="w-full bg-gray-200 rounded-full h-2">
+                          <div
+                            className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+                            style={{ width: `${processingProgress}%` }}
+                          ></div>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Processing: {Math.round(processingProgress)}%
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
               <div className="flex justify-center">
+                {/* Show loading progress for grid */}
+                {!isFullyLoaded && rgbGrid && (
+                  <div className="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center z-10">
+                    <div className="text-center">
+                      <p className="text-muted-foreground mb-2">Loading RGB Grid...</p>
+                      <div className="w-64 bg-gray-200 rounded-full h-2.5">
+                        <div
+                          className="bg-blue-600 h-2.5 rounded-full transition-all duration-300"
+                          style={{ width: `${gridLoadingProgress * 100}%` }}
+                        ></div>
+                      </div>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        {Math.round(gridLoadingProgress * 100)}% Complete
+                      </p>
+                    </div>
+                  </div>
+                )}
+                
                 <FixedSizeGrid
                   ref={gridRef}
                   columnCount={500}
@@ -844,13 +960,20 @@ export default function Home() {
                   rowHeight={50 * zoom}
                   height={1500}
                   width={1500}
-                  itemData={{ grid: rgbGrid, highlighted: highlightedCell, setHighlightedCell, setSearchTerm, handleSearch }}
+                  itemData={{
+                    grid: rgbGrid,
+                    highlighted: highlightedCell,
+                    setHighlightedCell,
+                    setSearchTerm: debouncedSetSearchTerm,
+                    handleSearch
+                  }}
                 >
                   {Cell}
                 </FixedSizeGrid>
               </div>
             </CardContent>
           </Card>
+          </div>
         )}
       </main>
     </div>
