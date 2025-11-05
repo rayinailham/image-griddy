@@ -1,11 +1,16 @@
 "use client"
 
 import * as React from "react"
-import { useState, useRef, useEffect, useCallback, useMemo } from "react"
-import { FixedSizeGrid } from 'react-window';
+import { useState, useRef, useEffect, useCallback } from "react"
 import { useImageProcessor } from '@/hooks/useImageProcessor';
-import { useDebounce, useThrottle } from '@/hooks/useDebounce';
 import { useProgressiveGrid } from '@/hooks/useProgressiveGrid';
+
+// Import new components
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/Tabs';
+import RgbGridTab from '@/components/RgbGridTab';
+import ImageOperationsTab from '@/components/ImageOperationsTab';
+import HistogramTab from '@/components/HistogramTab';
+import StatisticsTab from '@/components/StatisticsTab';
 
 // Local component definitions with types
 const Card: React.FC<{ children: React.ReactNode; className?: string; } & React.HTMLAttributes<HTMLDivElement>> = ({ children, className, ...props }) => <div className={`rounded-xl border bg-card text-card-foreground shadow ${className || ''}`} {...props}>{children}</div>;
@@ -14,44 +19,6 @@ const CardTitle: React.FC<{ children: React.ReactNode; className?: string; } & R
 const CardDescription: React.FC<{ children: React.ReactNode; className?: string; } & React.HTMLAttributes<HTMLDivElement>> = ({ children, className, ...props }) => <div className={`text-sm text-muted-foreground ${className || ''}`} {...props}>{children}</div>;
 const CardContent: React.FC<{ children: React.ReactNode; className?: string; } & React.HTMLAttributes<HTMLDivElement>> = ({ children, className, ...props }) => <div className={`p-6 pt-0 ${className || ''}`} {...props}>{children}</div>;
 
-interface CellProps {
-  columnIndex: number;
-  rowIndex: number;
-  style: React.CSSProperties;
-  data: { grid: number[][][], highlighted: {x: number, y: number} | null, setHighlightedCell: (cell: {x: number, y: number}) => void, setSearchTerm: (term: string) => void, handleSearch: () => void };
-}
-
-const Cell = React.memo<CellProps>(({ columnIndex, rowIndex, style, data }) => {
-  const rgb = data.grid[rowIndex][columnIndex];
-  const brightness = (rgb[0] + rgb[1] + rgb[2]) / 3;
-  const textColor = brightness > 128 ? 'black' : 'white';
-  const isHighlighted = data.highlighted && data.highlighted.x === columnIndex && data.highlighted.y === rowIndex;
-  return (
-    <div
-      style={{
-        ...style,
-        backgroundColor: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,
-        color: textColor,
-        border: isHighlighted ? '2px solid red' : '1px solid #ccc',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: '10px',
-        textAlign: 'center',
-        padding: '2px',
-        cursor: 'pointer',
-      }}
-      onClick={() => {
-        data.setSearchTerm(`${columnIndex},${rowIndex}`);
-        data.handleSearch();
-      }}
-    >
-      ({rgb[0]}, {rgb[1]}, {rgb[2]})
-    </div>
-  );
-});
-Cell.displayName = 'Cell';
-
 export default function Home() {
   const [imageSrc, setImageSrc] = useState<string | null>(null)
   const [filteredImageSrc, setFilteredImageSrc] = useState<string | null>(null)
@@ -59,17 +26,11 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [processingProgress, setProcessingProgress] = useState(0)
-  const [zoom, setZoom] = useState(1)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [highlightedCell, setHighlightedCell] = useState<{x: number, y: number} | null>(null)
   const [imageMode, setImageMode] = useState<'normal' | 'greyscale' | 'binary'>('normal')
   const [brightness, setBrightness] = useState(100)
   const [rotation, setRotation] = useState(0) // 0, 90, 180, 270 degrees
   const [flip, setFlip] = useState({ horizontal: false, vertical: false })
-  const [showRgbGrid, setShowRgbGrid] = useState(false) // Changed to false
-  const [gridComponentLoaded, setGridComponentLoaded] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const gridRef = useRef<FixedSizeGrid>(null)
 
   // States for second image
   const [imageSrc2, setImageSrc2] = useState<string | null>(null)
@@ -84,14 +45,16 @@ export default function Home() {
   const [operationResult, setOperationResult] = useState<string | null>(null)
   const [operationLoading, setOperationLoading] = useState(false)
 
-  const fileInputRef2 = useRef<HTMLInputElement>(null)
+
 
   // Use optimized image processing hooks
-  const { applyFilter: applyFilterWorker, combineImages: combineImagesWorker, extractRgbGrid, cleanup } = useImageProcessor();
-  const { visibleChunks, loadingProgress: gridLoadingProgress, isFullyLoaded, getCellData, updateCellData } = useProgressiveGrid(rgbGrid);
-  
-  // Debounced search to prevent excessive re-renders
-  const debouncedSetSearchTerm = useDebounce(setSearchTerm, 300);
+  const {
+    applyFilter: applyFilterWorker,
+    combineImages: combineImagesWorker,
+    extractRgbGrid,
+    cleanup
+  } = useImageProcessor();
+  const { updateCellData } = useProgressiveGrid(rgbGrid);
 
   // Helper function to get operation description
   const getOperationDescription = useCallback((op: string) => {
@@ -284,6 +247,7 @@ export default function Home() {
     }
   }, [imageSrc, applyGeometricTransform, getRotatedDimensions, rotation, flip, loadImage, extractRgbGrid])
 
+
   useEffect(() => {
     if (imageSrc) {
       applyFilter(imageSrc, 1)
@@ -301,6 +265,7 @@ export default function Home() {
       updateRgbGrid()
     }
   }, [imageSrc, updateRgbGrid])
+
 
   useEffect(() => {
     const performOperation = async () => {
@@ -331,18 +296,6 @@ export default function Home() {
     };
   }, [cleanup])
 
-  // Lazy load grid component
-  useEffect(() => {
-    if (showRgbGrid && rgbGrid && !gridComponentLoaded) {
-      // Small delay to ensure smooth transition
-      const timer = setTimeout(() => {
-        setGridComponentLoaded(true)
-      }, 100)
-      return () => clearTimeout(timer)
-    } else if (!showRgbGrid) {
-      setGridComponentLoaded(false)
-    }
-  }, [showRgbGrid, rgbGrid, gridComponentLoaded])
   const handleFileUpload = (uploadedFiles: FileList | File[]) => {
     const files = Array.from(uploadedFiles).slice(0, 2) // Take up to 2 files
     setError(null)
@@ -485,58 +438,41 @@ export default function Home() {
     e.preventDefault()
   }
 
-  const handleZoomIn = () => setZoom(prev => Math.min(prev * 1.2, 3))
-  const handleZoomOut = () => setZoom(prev => Math.max(prev / 1.2, 0.1))
+  const handleFileUploadWithIndex = (uploadedFiles: FileList | File[], imageIndex: 1 | 2) => {
+    const files = Array.from(uploadedFiles).slice(0, 1) // Take only 1 file
+    setError(null)
+    setLoading(true)
 
-  // Optimized handleSearch with throttling
-  const handleSearch = useCallback(() => {
-    if (!rgbGrid) return;
-    const term = searchTerm.trim();
-    const coordMatch = term.match(/^(\d+),(\d+)$/);
-    const colorMatch = term.match(/^(\d+),(\d+),(\d+)$/);
-    setHighlightedCell(null);
-    if (coordMatch) {
-      const x = parseInt(coordMatch[1]);
-      const y = parseInt(coordMatch[2]);
-      if (x >= 0 && x < 500 && y >= 0 && y < 500) {
-        setHighlightedCell({x, y});
-        // Scroll to the cell
-        setTimeout(() => {
-          gridRef.current?.scrollToItem({ rowIndex: y, columnIndex: x, align: 'center' });
-        }, 100);
-      } else {
-        alert('Invalid coordinates. Must be between 0 and 499.');
+    files.forEach((uploadedFile) => {
+      if (!uploadedFile.type.startsWith('image/')) {
+        setError('Please upload a valid image file.')
+        setLoading(false)
+        return
       }
-    } else if (colorMatch) {
-      const r = parseInt(colorMatch[1]);
-      const g = parseInt(colorMatch[2]);
-      const b = parseInt(colorMatch[3]);
-      if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
-        alert('Invalid RGB values. Must be between 0 and 255.');
-        return;
+      if (uploadedFile.size > 10 * 1024 * 1024) { // 10MB limit
+        setError('Image file is too large. Please upload an image smaller than 10MB.')
+        setLoading(false)
+        return
       }
-      let found = false;
-      for (let yy = 0; yy < 500; yy++) {
-        for (let xx = 0; xx < 500; xx++) {
-          const cellRgb = rgbGrid[yy][xx];
-          if (cellRgb[0] === r && cellRgb[1] === g && cellRgb[2] === b) {
-            setHighlightedCell({x: xx, y: yy});
-            setTimeout(() => {
-              gridRef.current?.scrollToItem({ rowIndex: yy, columnIndex: xx, align: 'center' });
-            }, 100);
-            found = true;
-            break;
-          }
+
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        const result = e.target?.result as string
+        if (imageIndex === 1) {
+          setImageSrc(result)
+          setFilteredImageSrc(result)
+          applyFilter(result, 1)
+        } else if (imageIndex === 2) {
+          setImageSrc2(result)
+          setFilteredImageSrc2(result)
+          applyFilter(result, 2)
         }
-        if (found) break;
+        setLoading(false)
       }
-      if (!found) {
-        alert('Color not found in the grid.');
-      }
-    } else {
-      alert('Invalid format. Use x,y for coordinates or r,g,b for color.');
-    }
-  }, [rgbGrid, searchTerm])
+      reader.readAsDataURL(uploadedFile)
+    })
+  }
+
 
   // Optimized updateCellColor using progressive grid hook
   const updateCellColor = useCallback((x: number, y: number, newRgb: number[]) => {
@@ -553,8 +489,8 @@ export default function Home() {
     <div className="min-h-screen bg-background">
       <main className="container mx-auto px-4 py-8">
         <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold mb-2">Image to RGB Grid</h1>
-          <p className="text-lg text-muted-foreground">Upload an image to extract RGB values from each pixel and display in a grid table.</p>
+          <h1 className="text-4xl font-bold mb-2">Image Processing Tools</h1>
+          <p className="text-lg text-muted-foreground">Upload images to extract RGB values, apply operations, and analyze histograms.</p>
         </div>
 
         {!imageSrc && (
@@ -600,380 +536,97 @@ export default function Home() {
         )}
 
         {imageSrc && (
-          <Card className="mb-8">
-            <CardHeader>
-              <CardTitle>Image Preview</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Image 1 */}
-                <div className="flex flex-col gap-4">
-                  <div className="flex justify-between items-center">
-                    <h3 className="text-lg font-semibold">Image 1</h3>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-                    >
-                      Change Image
-                    </button>
-                  </div>
-                  <div className="flex justify-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={filteredImageSrc || imageSrc} alt="Uploaded image 1" className="max-w-full h-auto rounded" />
-                  </div>
-                  <div className="flex flex-col gap-4">
-                    <div className="flex gap-2 justify-center">
-                      <button
-                        onClick={() => setImageMode('normal')}
-                        className={`px-4 py-2 rounded ${imageMode === 'normal' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                      >
-                        Normal
-                      </button>
-                      <button
-                        onClick={() => setImageMode('greyscale')}
-                        className={`px-4 py-2 rounded ${imageMode === 'greyscale' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                      >
-                        Greyscale
-                      </button>
-                      <button
-                        onClick={() => setImageMode('binary')}
-                        className={`px-4 py-2 rounded ${imageMode === 'binary' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                      >
-                        Binary
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-4 justify-center">
-                      <label htmlFor="brightness" className="text-sm font-medium">Brightness:</label>
-                      <input
-                        id="brightness"
-                        type="range"
-                        min="0"
-                        max="200"
-                        value={brightness}
-                        onChange={(e) => setBrightness(Number(e.target.value))}
-                        className="w-32"
-                      />
-                      <span className="text-sm">{brightness}%</span>
-                    </div>
-                    <div className="flex gap-2 justify-center">
-                      <button
-                        onClick={() => setRotation(prev => (prev - 90 + 360) % 360)}
-                        className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300"
-                      >
-                        Rotate CCW
-                      </button>
-                      <button
-                        onClick={() => setRotation(prev => (prev + 90) % 360)}
-                        className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300"
-                      >
-                        Rotate CW
-                      </button>
-                      <button
-                        onClick={() => setFlip(prev => ({ ...prev, horizontal: !prev.horizontal }))}
-                        className={`px-4 py-2 rounded ${flip.horizontal ? 'bg-blue-500 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-                      >
-                        Flip H
-                      </button>
-                      <button
-                        onClick={() => setFlip(prev => ({ ...prev, vertical: !prev.vertical }))}
-                        className={`px-4 py-2 rounded ${flip.vertical ? 'bg-blue-500 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-                      >
-                        Flip V
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Image 2 */}
-                {imageSrc && !imageSrc2 ? (
-                  <div className="flex flex-col gap-4">
-                    <div
-                      className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-8 text-center cursor-pointer hover:border-muted-foreground/50 transition-colors"
-                      onDrop={handleDrop2}
-                      onDragOver={handleDragOver2}
-                      onClick={() => fileInputRef2.current?.click()}
-                    >
-                      <input
-                        type="file"
-                        ref={fileInputRef2}
-                        accept="image/*"
-                        onChange={(e) => e.target.files && handleFileUpload2(e.target.files)}
-                        className="hidden"
-                      />
-                      <p className="text-muted-foreground">Drop second image here or click to browse</p>
-                      <p className="text-sm text-muted-foreground mt-2">Supports PNG, JPG, JPEG up to 10MB</p>
-                    </div>
-                  </div>
-                ) : imageSrc2 ? (
-                  <div className="flex flex-col gap-4">
-                    <div className="flex justify-between items-center">
-                      <h3 className="text-lg font-semibold">Image 2</h3>
-                      <button
-                        onClick={() => fileInputRef2.current?.click()}
-                        className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-                      >
-                        Change Image
-                      </button>
-                    </div>
-                    <div className="flex justify-center">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={filteredImageSrc2 || imageSrc2} alt="Uploaded image 2" className="max-w-full h-auto rounded" />
-                    </div>
-                    <div className="flex flex-col gap-4">
-                      <div className="flex gap-2 justify-center">
-                        <button
-                          onClick={() => setImageMode2('normal')}
-                          className={`px-4 py-2 rounded ${imageMode2 === 'normal' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                        >
-                          Normal
-                        </button>
-                        <button
-                          onClick={() => setImageMode2('greyscale')}
-                          className={`px-4 py-2 rounded ${imageMode2 === 'greyscale' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                        >
-                          Greyscale
-                        </button>
-                        <button
-                          onClick={() => setImageMode2('binary')}
-                          className={`px-4 py-2 rounded ${imageMode2 === 'binary' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
-                        >
-                          Binary
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-4 justify-center">
-                        <label htmlFor="brightness2" className="text-sm font-medium">Brightness:</label>
-                        <input
-                          id="brightness2"
-                          type="range"
-                          min="0"
-                          max="200"
-                          value={brightness2}
-                          onChange={(e) => setBrightness2(Number(e.target.value))}
-                          className="w-32"
-                        />
-                        <span className="text-sm">{brightness2}%</span>
-                      </div>
-                      <div className="flex gap-2 justify-center">
-                        <button
-                          onClick={() => setRotation2(prev => (prev - 90 + 360) % 360)}
-                          className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300"
-                        >
-                          Rotate CCW
-                        </button>
-                        <button
-                          onClick={() => setRotation2(prev => (prev + 90) % 360)}
-                          className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300"
-                        >
-                          Rotate CW
-                        </button>
-                        <button
-                          onClick={() => setFlip2(prev => ({ ...prev, horizontal: !prev.horizontal }))}
-                          className={`px-4 py-2 rounded ${flip2.horizontal ? 'bg-blue-500 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-                        >
-                          Flip H
-                        </button>
-                        <button
-                          onClick={() => setFlip2(prev => ({ ...prev, vertical: !prev.vertical }))}
-                          className={`px-4 py-2 rounded ${flip2.vertical ? 'bg-blue-500 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-                        >
-                          Flip V
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              {/* Arithmetic Operations Section */}
-              {imageSrc && imageSrc2 && (
-                <div className="mt-8 p-4 bg-gray-50 rounded-lg">
-                  <h3 className="text-lg font-semibold mb-4">Arithmetic Operations</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                    <div>
-                      <label htmlFor="operation" className="text-sm font-medium block mb-2">Operation:</label>
-                      <select
-                        id="operation"
-                        value={operation}
-                        onChange={(e) => setOperation(e.target.value as typeof operation)}
-                        className="border rounded px-3 py-2 w-full"
-                      >
-                        <option value="none">None</option>
-                        <optgroup label="Boolean Operations">
-                          <option value="and">AND</option>
-                          <option value="or">OR</option>
-                          <option value="xor">XOR</option>
-                          <option value="nor">NOR</option>
-                        </optgroup>
-                        <optgroup label="Arithmetic Operations">
-                          <option value="add">ADD</option>
-                          <option value="subtract">SUBTRACT</option>
-                          <option value="multiply">MULTIPLY</option>
-                          <option value="divide">DIVIDE</option>
-                          <option value="difference">DIFFERENCE</option>
-                          <option value="min">MINIMUM</option>
-                          <option value="max">MAXIMUM</option>
-                          <option value="average">AVERAGE</option>
-                        </optgroup>
-                        <optgroup label="Blend Operations">
-                          <option value="screen">SCREEN</option>
-                          <option value="overlay">OVERLAY</option>
-                        </optgroup>
-                      </select>
-                    </div>
-                    <div>
-                      <div className="text-sm text-muted-foreground">
-                        <strong>Selected Operation:</strong> {getOperationDescription(operation)}
-                      </div>
-                    </div>
-                  </div>
-                  {operationLoading && (
-                    <div className="flex justify-center">
-                      <div className="text-center">
-                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                        <p className="text-sm text-muted-foreground mt-2">Processing {operation.toUpperCase()} operation...</p>
-                      </div>
-                    </div>
-                  )}
-                  
-                  {operationResult && !operationLoading && (
-                    <div className="flex justify-center">
-                      <div className="text-center">
-                        <h4 className="text-md font-medium mb-2">Operation Result ({operation.toUpperCase()})</h4>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={operationResult} alt={`Result of ${operation} operation`} className="max-w-full h-auto rounded border" />
-                        <div className="mt-2">
-                          <button
-                            onClick={() => {
-                              const link = document.createElement('a')
-                              link.download = `operation-${operation}-${Date.now()}.png`
-                              link.href = operationResult
-                              link.click()
-                            }}
-                            className="px-3 py-1 bg-green-500 text-white text-sm rounded hover:bg-green-600"
-                          >
-                            Download Result
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex justify-center">
-                <button
-                  onClick={() => setShowRgbGrid(!showRgbGrid)}
-                  className={`px-4 py-2 rounded ${showRgbGrid ? 'bg-green-500 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
-                >
-                  {showRgbGrid ? 'Hide RGB Grid' : 'Show RGB Grid'}
-                </button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {rgbGrid && showRgbGrid && (
-          <div className={`transition-opacity duration-500 ${gridComponentLoaded ? 'opacity-100' : 'opacity-0'}`}>
-          <Card>
-            <CardHeader>
-              <CardTitle>RGB Grid Table</CardTitle>
-              <CardDescription className="flex items-center justify-between">
-                Each cell shows RGB values (R, G, B) for pixel at (x, y)
-                <div className="flex gap-2">
-                  <button onClick={handleZoomOut} className="px-2 py-1 bg-gray-200 rounded">-</button>
-                  <span className="text-sm">{zoom.toFixed(1)}x</span>
-                  <button onClick={handleZoomIn} className="px-2 py-1 bg-gray-200 rounded">+</button>
-                </div>
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex gap-4 mb-4">
-                {highlightedCell && rgbGrid && (
-                  <div className="flex-1 p-4 bg-gray-100 rounded flex items-center gap-4">
-                    <span className="inline-block w-6 h-6 border border-gray-300" 
-                          style={{ backgroundColor: `rgb(${rgbGrid[highlightedCell.y][highlightedCell.x][0]}, ${rgbGrid[highlightedCell.y][highlightedCell.x][1]}, ${rgbGrid[highlightedCell.y][highlightedCell.x][2]})` }}></span>
-                    <span>Position: ({highlightedCell.x}, {highlightedCell.y}) - RGB: ({rgbGrid[highlightedCell.y][highlightedCell.x][0]}, {rgbGrid[highlightedCell.y][highlightedCell.x][1]}, {rgbGrid[highlightedCell.y][highlightedCell.x][2]})</span>
-                    <input
-                      type="color"
-                      defaultValue={`#${rgbGrid[highlightedCell.y][highlightedCell.x][0].toString(16).padStart(2,'0')}${rgbGrid[highlightedCell.y][highlightedCell.x][1].toString(16).padStart(2,'0')}${rgbGrid[highlightedCell.y][highlightedCell.x][2].toString(16).padStart(2,'0')}`}
-                      onChange={(e) => {
-                        const hex = e.target.value;
-                        const r = parseInt(hex.slice(1,3), 16);
-                        const g = parseInt(hex.slice(3,5), 16);
-                        const b = parseInt(hex.slice(5,7), 16);
-                        updateCellColor(highlightedCell.x, highlightedCell.y, [r, g, b]);
-                      }}
-                      className="w-8 h-8 border-none cursor-pointer"
-                    />
-                  </div>
-                )}
-                <div className="flex-1">
-                  <div className="mb-4">
-                    <input
-                      type="text"
-                      value={searchTerm}
-                      onChange={(e) => debouncedSetSearchTerm(e.target.value)}
-                      placeholder="e.g., 100,200 or 255,0,0"
-                      className="border rounded px-2 py-1 w-full"
-                    />
-                    <button onClick={handleSearch} className="mt-2 px-4 py-2 bg-blue-500 text-white rounded">Search</button>
-                    {processingProgress > 0 && (
-                      <div className="mt-2">
-                        <div className="w-full bg-gray-200 rounded-full h-2">
-                          <div
-                            className="bg-blue-600 h-2 rounded-full transition-all duration-300"
-                            style={{ width: `${processingProgress}%` }}
-                          ></div>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Processing: {Math.round(processingProgress)}%
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="flex justify-center">
-                {/* Show loading progress for grid */}
-                {!isFullyLoaded && rgbGrid && (
-                  <div className="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center z-10">
-                    <div className="text-center">
-                      <p className="text-muted-foreground mb-2">Loading RGB Grid...</p>
-                      <div className="w-64 bg-gray-200 rounded-full h-2.5">
-                        <div
-                          className="bg-blue-600 h-2.5 rounded-full transition-all duration-300"
-                          style={{ width: `${gridLoadingProgress * 100}%` }}
-                        ></div>
-                      </div>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        {Math.round(gridLoadingProgress * 100)}% Complete
-                      </p>
-                    </div>
-                  </div>
-                )}
-                
-                <FixedSizeGrid
-                  ref={gridRef}
-                  columnCount={500}
-                  rowCount={500}
-                  columnWidth={50 * zoom}
-                  rowHeight={50 * zoom}
-                  height={1500}
-                  width={1500}
-                  itemData={{
-                    grid: rgbGrid,
-                    highlighted: highlightedCell,
-                    setHighlightedCell,
-                    setSearchTerm: debouncedSetSearchTerm,
-                    handleSearch
-                  }}
-                >
-                  {Cell}
-                </FixedSizeGrid>
-              </div>
-            </CardContent>
-          </Card>
-          </div>
+          <Tabs defaultValue="operations" className="w-full">
+            <TabsList className="grid w-full grid-cols-4">
+              <TabsTrigger value="operations">Image Operations</TabsTrigger>
+              <TabsTrigger value="rgb-grid">RGB Grid</TabsTrigger>
+              <TabsTrigger value="histogram">Histogram</TabsTrigger>
+              <TabsTrigger value="statistics">Statistics</TabsTrigger>
+            </TabsList>
+            
+            <TabsContent value="operations">
+              <ImageOperationsTab
+                imageSrc={imageSrc}
+                imageSrc2={imageSrc2}
+                filteredImageSrc={filteredImageSrc}
+                filteredImageSrc2={filteredImageSrc2}
+                imageMode={imageMode}
+                imageMode2={imageMode2}
+                brightness={brightness}
+                brightness2={brightness2}
+                rotation={rotation}
+                rotation2={rotation2}
+                flip={flip}
+                flip2={flip2}
+                operation={operation}
+                operationResult={operationResult}
+                operationLoading={operationLoading}
+                setImageMode={setImageMode}
+                setImageMode2={setImageMode2}
+                setBrightness={setBrightness}
+                setBrightness2={setBrightness2}
+                setRotation={setRotation}
+                setRotation2={setRotation2}
+                setFlip={setFlip}
+                setFlip2={setFlip2}
+                setOperation={setOperation}
+                onFileUpload={handleFileUploadWithIndex}
+                onDrop={(e, imageIndex) => imageIndex === 1 ? handleDrop(e) : handleDrop2(e)}
+                onDragOver={handleDragOver}
+                onDrop2={handleDrop2}
+                onDragOver2={handleDragOver2}
+                getOperationDescription={getOperationDescription}
+                imageStats={null}
+                imageStats2={null}
+                imageComparison={null}
+              />
+            </TabsContent>
+            
+            <TabsContent value="rgb-grid">
+              <RgbGridTab
+                rgbGrid={rgbGrid}
+                updateCellColor={updateCellColor}
+              />
+            </TabsContent>
+            
+            <TabsContent value="histogram">
+              <HistogramTab
+                imageSrc={imageSrc}
+                filteredImageSrc={filteredImageSrc}
+              />
+            </TabsContent>
+            
+            <TabsContent value="statistics">
+              <StatisticsTab
+                imageSrc={imageSrc}
+                imageSrc2={imageSrc2}
+                filteredImageSrc={filteredImageSrc}
+                filteredImageSrc2={filteredImageSrc2}
+                imageMode={imageMode}
+                imageMode2={imageMode2}
+                brightness={brightness}
+                brightness2={brightness2}
+                rotation={rotation}
+                rotation2={rotation2}
+                flip={flip}
+                flip2={flip2}
+                setImageMode={setImageMode}
+                setImageMode2={setImageMode2}
+                setBrightness={setBrightness}
+                setBrightness2={setBrightness2}
+                setRotation={setRotation}
+                setRotation2={setRotation2}
+                setFlip={setFlip}
+                setFlip2={setFlip2}
+                onFileUpload={handleFileUploadWithIndex}
+                onDrop={(e, imageIndex) => imageIndex === 1 ? handleDrop(e) : handleDrop2(e)}
+                onDragOver={handleDragOver}
+                onDrop2={handleDrop2}
+                onDragOver2={handleDragOver2}
+              />
+            </TabsContent>
+            
+          </Tabs>
         )}
       </main>
     </div>
