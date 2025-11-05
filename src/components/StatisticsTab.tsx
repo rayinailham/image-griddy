@@ -608,32 +608,32 @@ export default function StatisticsTab({
 
                     {/* Explanations */}
                     <div className="space-y-3">
-                      <h4 className="font-medium text-sm text-muted-foreground">Metric Explanations</h4>
+                      <h4 className="font-medium text-sm text-muted-foreground">Penjelasan Metrik</h4>
                       <div className="space-y-3 text-xs">
                         <div className="border-l-2 border-blue-400 pl-3">
-                          <strong className="text-foreground">Pearson Correlation</strong>
-                          <p className="text-muted-foreground mt-1">Mengukur korelasi linear pola intensitas pixel antara kedua gambar. Range: -1 hingga 1.</p>
-                          <p className="text-muted-foreground mt-1"><strong>Interpretasi:</strong> Nilai ≥ 0.8 (mirip), 0.5-0.8 (sedang mirip), &lt; 0.5 (berbeda). Hubungan: Menunjukkan apakah distribusi brightness/kontras gambar serupa.</p>
+                          <strong className="text-foreground">Pearson (Korelasi Linear)</strong>
+                          <p className="text-muted-foreground mt-1">Mengukur tingkat keserupaan pola terang-gelap antara dua gambar. Nilai berkisar dari -1 sampai 1.</p>
+                          <p className="text-muted-foreground mt-1"><strong>Arti Hasil:</strong> Nilai ≥ 0,8 (sangat mirip), 0,5-0,8 (cukup mirip), &lt; 0,5 (berbeda). <strong>Contoh:</strong> Jika hasilnya 0,9, pola pencahayaan kedua gambar hampir sama.</p>
                         </div>
                         <div className="border-l-2 border-amber-400 pl-3">
-                          <strong className="text-foreground">Chi-Square</strong>
-                          <p className="text-muted-foreground mt-1">Membandingkan histogram (distribusi warna/intensitas) kedua gambar. Semakin kecil semakin mirip.</p>
-                          <p className="text-muted-foreground mt-1"><strong>Interpretasi:</strong> 0 = histogram identik, &lt; 1M = sangat mirip, &gt; 10M = sangat berbeda. Hubungan: Gambar dengan palet warna sama tapi isi berbeda akan skor rendah.</p>
+                          <strong className="text-foreground">Chi-Square (Perbandingan Warna)</strong>
+                          <p className="text-muted-foreground mt-1">Membandingkan komposisi warna dan tingkat kecerahan antara dua gambar. Semakin kecil nilainya, semakin mirip.</p>
+                          <p className="text-muted-foreground mt-1"><strong>Arti Hasil:</strong> 0 berarti warna identik, &lt; 1.000.000 sangat mirip, &gt; 10.000.000 sangat berbeda. <strong>Contoh:</strong> Dua gambar yang sama tapi diputar akan memiliki nilai Chi-Square rendah.</p>
                         </div>
                         <div className="border-l-2 border-green-400 pl-3">
-                          <strong className="text-foreground">MSE (Mean Squared Error)</strong>
-                          <p className="text-muted-foreground mt-1">Rata-rata kuadrat perbedaan nilai pixel per-pixel. Mengukur kesalahan absolut.</p>
-                          <p className="text-muted-foreground mt-1"><strong>Interpretasi:</strong> 0 = identik, &lt; 100 = sangat mirip, 100-1000 = mirip, &gt; 5000 = sangat berbeda. Hubungan: Sensitif terhadap perubahan kecil namun tidak mempertimbangkan persepsi manusia.</p>
+                          <strong className="text-foreground">MSE (Rata-rata Perbedaan Pixel)</strong>
+                          <p className="text-muted-foreground mt-1">Mengukur berapa rata-rata perbedaan setiap titik warna antara dua gambar. Semakin kecil semakin mirip.</p>
+                          <p className="text-muted-foreground mt-1"><strong>Arti Hasil:</strong> 0 identik, &lt; 100 sangat mirip, 100-1000 cukup mirip, &gt; 5000 sangat berbeda. <strong>Contoh:</strong> Jika ada satu pixel yang berbeda dari jutaan pixel, hasilnya tetap menunjukkan perbedaan.</p>
                         </div>
                         <div className="border-l-2 border-purple-400 pl-3">
-                          <strong className="text-foreground">PSNR (Peak Signal-to-Noise Ratio)</strong>
-                          <p className="text-muted-foreground mt-1">Rasio sinyal maksimal terhadap noise/error. Standar industri untuk kualitas gambar.</p>
-                          <p className="text-muted-foreground mt-1"><strong>Interpretasi:</strong> &gt; 40 dB (excellent), 30-40 dB (good), 20-30 dB (acceptable), &lt; 20 dB (poor). Hubungan: Semakin tinggi = kualitas lebih bagus, sering digunakan untuk kompresi/encoding.</p>
+                          <strong className="text-foreground">PSNR (Pengukur Kualitas Gambar)</strong>
+                          <p className="text-muted-foreground mt-1">Mengukur kualitas gambar dengan membandingkan kekuatan sinyal asli terhadap kerusakan/noise. Satuan dalam desibel (dB).</p>
+                          <p className="text-muted-foreground mt-1"><strong>Arti Hasil:</strong> &gt; 40 dB (sangat bagus), 30-40 dB (bagus), 20-30 dB (cukup), &lt; 20 dB (buruk). <strong>Contoh:</strong> Nilai 35 dB berarti gambar masih berkualitas tinggi dengan sedikit cacat.</p>
                         </div>
                         <div className="border-l-2 border-rose-400 pl-3">
-                          <strong className="text-foreground">SSIM (Structural Similarity)</strong>
-                          <p className="text-muted-foreground mt-1">Mengukur kesamaan luminance, contrast, dan struktur. Paling sesuai dengan persepsi mata manusia.</p>
-                          <p className="text-muted-foreground mt-1"><strong>Interpretasi:</strong> 1 = identik, 0.8-1 (sangat mirip), 0.5-0.8 (mirip), &lt; 0.5 (berbeda). Hubungan: Gambar visual mirip tapi pixel berbeda akan skor lebih tinggi dibanding MSE.</p>
+                          <strong className="text-foreground">SSIM (Kesamaan Struktur Visual)</strong>
+                          <p className="text-muted-foreground mt-1">Mengukur seberapa mirip dua gambar menurut cara mata manusia melihat (mempertimbangkan terang, kontras, dan bentuk). Range -1 sampai 1.</p>
+                          <p className="text-muted-foreground mt-1"><strong>Arti Hasil:</strong> 1 identik, 0,8-1 sangat mirip, 0,5-0,8 cukup mirip, &lt; 0,5 berbeda. <strong>Contoh:</strong> Gambar yang terlihat sama di mata tapi pixel berbeda sedikit akan skor tinggi di SSIM.</p>
                         </div>
                       </div>
                     </div>
