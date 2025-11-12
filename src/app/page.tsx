@@ -11,6 +11,7 @@ import RgbGridTab from '@/components/RgbGridTab';
 import ImageOperationsTab from '@/components/ImageOperationsTab';
 import HistogramTab from '@/components/HistogramTab';
 import StatisticsTab from '@/components/StatisticsTab';
+import HslColorDetectionTab from '@/components/HslColorDetectionTab';
 
 // Local component definitions with types
 const Card: React.FC<{ children: React.ReactNode; className?: string; } & React.HTMLAttributes<HTMLDivElement>> = ({ children, className, ...props }) => <div className={`rounded-xl border bg-card text-card-foreground shadow ${className || ''}`} {...props}>{children}</div>;
@@ -537,11 +538,12 @@ export default function Home() {
 
         {imageSrc && (
           <Tabs defaultValue="operations" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger value="operations">Image Operations</TabsTrigger>
               <TabsTrigger value="rgb-grid">RGB Grid</TabsTrigger>
               <TabsTrigger value="histogram">Histogram</TabsTrigger>
               <TabsTrigger value="statistics">Statistics</TabsTrigger>
+              <TabsTrigger value="hsl-detection">HSL Detection</TabsTrigger>
             </TabsList>
             
             <TabsContent value="operations">
@@ -623,6 +625,12 @@ export default function Home() {
                 onDragOver={handleDragOver}
                 onDrop2={handleDrop2}
                 onDragOver2={handleDragOver2}
+              />
+            </TabsContent>
+            
+            <TabsContent value="hsl-detection">
+              <HslColorDetectionTab
+                imageSrc={imageSrc}
               />
             </TabsContent>
             
